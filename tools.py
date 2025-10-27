@@ -11,6 +11,9 @@ class Tools:
     @staticmethod
     def list_directory(path: str = ".") -> str:
         """List contents of current directory"""
+        if not path:
+            # Handle for cases when model has provided an empty string.
+            path = "."
         try:
             items = os.listdir(path)
             result = f"Contents of directory '{path}':\n"
