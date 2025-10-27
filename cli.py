@@ -11,7 +11,8 @@ from ollama import ResponseError, ChatResponse
 import tools
 import utils.log
 
-MODEL = "qwen3:4b-thinking-2507-q8_0"
+MODEL = "qwen3:8b"
+HOST = "127.0.0.1:11434"
 THINKING = [
     'high',
     'medium',
@@ -30,14 +31,17 @@ else:
     log_level = 'INFO'
 utils.log.logger_init(logger, log_level)
 
+import argparse
+
 
 class LLMChat:
-    def __init__(self, model: str = "qwen3:4b-thinking-2507-q8_0"):
+    def __init__(self, model: str, host: str):
         self.model = model
-        self.client = ollama.Client(host="172.16.0.23:11434")
+        self.client = ollama.Client(host=host)
         self.conversation_history = []
         self.tools = tools.Tools()
         self.thinking_mode: Literal['high', 'medium', 'low'] | bool | Literal[-1] = -1  # could be adjusted on error
+        logger.info(f"Initializing model {self.model} on host {host}")
 
     def chat(self, message: str | None) -> None:
         """Send a message to the model and stream the response with tool usage"""
@@ -209,10 +213,15 @@ class LLMChat:
 
 
 def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('--model', default=MODEL, help='Specify the model to use')
+    parser.add_argument('--host', default=HOST, help='Specify the Ollama host')
+    args = parser.parse_args()
+    target_model = args.model
+    target_host = args.host
     # Check if selected is running and model is available
-    target_model = MODEL
     try:
-        client = ollama.Client(host="172.16.0.23:11434")
+        client = ollama.Client(host=target_host)
         models = client.list()
         model_names = [model.model for model in models['models']]
 
@@ -227,7 +236,7 @@ def main():
                 print(f"❌ {target_model} model not found. Please pull one with: ollama pull {target_model}")
                 return
 
-        chat = LLMChat(target_model)
+        chat = LLMChat(target_model, target_host)
         chat.run_cli()
 
     except Exception as e:
@@ -236,7 +245,6 @@ def main():
         print(f"Make sure Ollama is running and the {target_model} model is pulled.")
         print("You can start Ollama with: ollama serve")
         print(f"And pull the model with: ollama pull {target_model}")
-
 
 if __name__ == "__main__":
     main()
