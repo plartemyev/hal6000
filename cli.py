@@ -68,9 +68,10 @@ class LLMChat:
                     )
                     self.handle_response(stream, thinking_mode)
                 except ResponseError as e:
-                    print("=" * 30)
                     if e.status_code == 400 and "think value" in e.error:
                         logger.warning(f"Thinking mode {thinking_mode} failed. Adjusting")
+                    elif e.status_code == 400 and "does not support thinking" in e.error:
+                        logger.warning(f"Thinking mode not supported for model {self.model}.")
                     else:
                         raise
                 else:
