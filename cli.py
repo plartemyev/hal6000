@@ -39,9 +39,11 @@ class LLMChat:
         self.tools = tools.Tools()
         self.thinking_mode: Literal['high', 'medium', 'low'] | bool | Literal[-1] = -1  # could be adjusted on error
 
-    def chat(self, message: str) -> None:
+    def chat(self, message: str | None) -> None:
         """Send a message to the model and stream the response with tool usage"""
-        self.conversation_history.append({"role": "user", "content": message})
+
+        if message:
+            self.conversation_history.append({"role": "user", "content": message})
 
         print("\n🤖 Agent: ", end="", flush=True)
 
@@ -50,26 +52,26 @@ class LLMChat:
 
         if self.thinking_mode == -1:
             logger.info("Executing first model call. Checking thinking capabilities.")
-            for think_mode in THINKING:
-                logger.info(f"Checking think mode {think_mode}")
+            for thinking_mode in THINKING:
+                logger.info(f"Checking think mode {thinking_mode}")
                 try:
                     stream = self.client.chat(
                         model=self.model,
                         messages=messages,
                         tools=self.tools.get_tools(),
                         stream=True,
-                        think=think_mode,
+                        think=thinking_mode,
                     )
-                    self.handle_response(stream)
+                    self.handle_response(stream, thinking_mode)
                 except ResponseError as e:
                     print("=" * 30)
                     if e.status_code == 400 and "think value" in e.error:
-                        logger.warning(f"Thinking mode {think_mode} failed. Adjusting")
+                        logger.warning(f"Thinking mode {thinking_mode} failed. Adjusting")
                     else:
                         raise
                 else:
-                    self.thinking_mode = think_mode
-                    logger.info(f"Found thinking mode {think_mode} to be working.")
+                    self.thinking_mode = thinking_mode
+                    logger.info(f"Found thinking mode {thinking_mode} to be working.")
                     break
         else:
             stream = self.client.chat(
@@ -81,7 +83,7 @@ class LLMChat:
             )
             self.handle_response(stream)
 
-    def handle_response(self, stream: Iterable[ChatResponse]):
+    def handle_response(self, stream: Iterable[ChatResponse], thinking_mode=None):
         full_response = ""
         thinking_content = ""
         response_content = ""
@@ -89,6 +91,9 @@ class LLMChat:
 
         for chunk in stream:
             logger.debug(f"Model response chunk: {chunk}")
+            if thinking_mode and self.thinking_mode == -1:
+                # Set it early to avoid unnecessary iteration on the first recursive call
+                self.thinking_mode = thinking_mode
             if 'message' in chunk:
                 message_chunk = chunk['message']
 
@@ -128,31 +133,7 @@ class LLMChat:
                     "content": tool_result,
                     "name": tool_call['function']['name']
                 })
-
-            # Get follow-up response after tool execution
-            print("\n🤖 Agent (follow-up): ", end="", flush=True)
-            follow_up_response = ""
-
-            follow_up_stream = self.client.chat(
-                model=self.model,
-                messages=self.conversation_history,
-                stream=True
-            )
-
-            for chunk in follow_up_stream:
-                if 'message' in chunk and 'content' in chunk['message']:
-                    content = chunk['message']['content']
-                    follow_up_response += content
-                    print(content, end="", flush=True)
-
-            print()
-            full_response += f"\n[After tool execution]: {follow_up_response}"
-
-        # Add final assistant response to history
-        self.conversation_history.append({
-            "role": "assistant",
-            "content": full_response
-        })
+            self.chat(None)  # Let agent deal with tools output in a recursive call.
 
     def run_cli(self):
         """Run the interactive CLI"""
