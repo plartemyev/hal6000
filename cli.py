@@ -3,13 +3,22 @@ import json
 import logging
 import os
 import traceback
+from typing import Literal, Iterable
 
 import ollama
+from ollama import ResponseError, ChatResponse
 
 import tools
 import utils.log
 
-MODEL = "qwen3:8b"
+MODEL = "qwen3:4b-thinking-2507-q8_0"
+THINKING = [
+    'high',
+    'medium',
+    'low',
+    True,
+    False,
+]
 
 logging.getLogger("httpcore.http11").setLevel(logging.WARNING)
 logging.getLogger("httpx").setLevel(logging.WARNING)
@@ -28,6 +37,7 @@ class LLMChat:
         self.client = ollama.Client(host="172.16.0.23:11434")
         self.conversation_history = []
         self.tools = tools.Tools()
+        self.thinking_mode: Literal['high', 'medium', 'low'] | bool | Literal[-1] = -1  # could be adjusted on error
 
     def chat(self, message: str) -> None:
         """Send a message to the model and stream the response with tool usage"""
@@ -38,19 +48,44 @@ class LLMChat:
         # Prepare the messages for the model
         messages = self.conversation_history.copy()
 
-        # Get the response with streaming
+        if self.thinking_mode == -1:
+            logger.info("Executing first model call. Checking thinking capabilities.")
+            for think_mode in THINKING:
+                logger.info(f"Checking think mode {think_mode}")
+                try:
+                    stream = self.client.chat(
+                        model=self.model,
+                        messages=messages,
+                        tools=self.tools.get_tools(),
+                        stream=True,
+                        think=think_mode,
+                    )
+                    self.handle_response(stream)
+                except ResponseError as e:
+                    print("=" * 30)
+                    if e.status_code == 400 and "think value" in e.error:
+                        logger.warning(f"Thinking mode {think_mode} failed. Adjusting")
+                    else:
+                        raise
+                else:
+                    self.thinking_mode = think_mode
+                    logger.info(f"Found thinking mode {think_mode} to be working.")
+                    break
+        else:
+            stream = self.client.chat(
+                model=self.model,
+                messages=messages,
+                tools=self.tools.get_tools(),
+                stream=True,
+                think=self.thinking_mode,
+            )
+            self.handle_response(stream)
+
+    def handle_response(self, stream: Iterable[ChatResponse]):
         full_response = ""
         thinking_content = ""
         response_content = ""
         tool_calls = []
-
-        stream = self.client.chat(
-            model=self.model,
-            messages=messages,
-            tools=self.tools.get_tools(),
-            stream=True,
-            # think='low'  # TODO: try high
-        )
 
         for chunk in stream:
             logger.debug(f"Model response chunk: {chunk}")
